@@ -4,6 +4,7 @@ import GLib from "gi://GLib";
 import GObject from "gi://GObject";
 import Gvc from "gi://Gvc";
 import Pango from "gi://Pango";
+import Shell from "gi://Shell";
 import St from "gi://St";
 
 import { gettext as _ } from "resource:///org/gnome/shell/extensions/extension.js";
@@ -836,6 +837,28 @@ export const ApplicationsMixerToggle = GObject.registerClass(
 	},
 );
 
+// Find the application owning a stream. `ids` are desktop ids (without `.desktop`) or WM classes,
+// tried in order. If `name` is given, also look for an application with exactly that name.
+function find_app(ids: (string | null | undefined)[], name?: string | null): Shell.App | null {
+	const app_system = Shell.AppSystem.get_default();
+	for (const id of ids) {
+		if (!id) continue;
+		const app = app_system.lookup_app(`${id}.desktop`) || app_system.lookup_desktop_wmclass(id);
+		if (app) return app;
+	}
+
+	if (name) {
+		const lower_name = name.toLowerCase();
+		for (const group of Shell.AppSystem.search(name)) {
+			for (const desktop_id of group) {
+				const app = app_system.lookup_app(desktop_id);
+				if (app?.get_name().toLowerCase() === lower_name) return app;
+			}
+		}
+	}
+	return null;
+}
+
 const ApplicationVolumeSlider = GObject.registerClass(
 	class ApplicationVolumeSlider extends StreamSlider {
 		private _settings: Gio.Settings;
@@ -845,6 +868,10 @@ const ApplicationVolumeSlider = GObject.registerClass(
 		private _streams: Map<number, Gvc.MixerStream>;
 		private _stream_signal_ids: Map<number, number[]>;
 		private _syncing_streams: boolean;
+		// application found for the stream, used for the icon
+		private _app: Shell.App | null;
+		// replaces the stream name in the label (for Chromium-based applications)
+		private _name_override: string | null;
 
 		constructor(control: Gvc.MixerControl, stream: Gvc.MixerStream, settings: Gio.Settings) {
 			super(control);
@@ -852,6 +879,12 @@ const ApplicationVolumeSlider = GObject.registerClass(
 			this._streams = new Map([[stream.id, stream]]);
 			this._stream_signal_ids = new Map();
 			this._syncing_streams = false;
+			this._name_override = null;
+			// Chromium-based applications all call themselves "Chromium", so the name can't be
+			// trusted for them; they are resolved with pactl below.
+			this._app = stream.name?.startsWith("Chromium")
+				? null
+				: find_app([stream.application_id], stream.name);
 			this.menu.setHeader("audio-headphones-symbolic", _("Output Device"));
 
 			this._pactl_path_changed_id = settings.connect("changed::pactl-path", () => {
@@ -947,6 +980,58 @@ const ApplicationVolumeSlider = GObject.registerClass(
 			vbox.add_child(this._label);
 			vbox.add_child(hbox);
 			this._watch_stream(stream);
+
+			if (
+				this._pactl_path &&
+				this._settings.get_boolean("applications-volume-sliders-allow-automatic-pactl")
+			) {
+				this._resolve_with_pactl();
+			}
+		}
+
+		// pactl gives access to properties that Gvc doesn't expose, like the flatpak app id or
+		// the binary name. This is only done once per slider, since running pactl each time
+		// the stream changes makes the label flicker.
+		private _resolve_with_pactl() {
+			const stream = this.stream;
+			spawn([this._pactl_path, "-f", "json", "list", "sink-inputs"])
+				.then(stdout_str => {
+					if (stream !== this.stream) return;
+
+					const sink_input = JSON.parse(stdout_str).find(
+						(sink_input: any) => sink_input.index === stream.index,
+					);
+					if (!sink_input) return;
+
+					const properties = sink_input.properties;
+					const binary_name = properties["application.process.binary"];
+					if (!this._app) {
+						this._app = find_app([
+							properties["pipewire.access.portal.app_id"],
+							properties["application.id"],
+							binary_name,
+						]);
+						if (this._app) this._updateIcon();
+					}
+
+					if (stream.name?.startsWith("Chromium")) {
+						if (this._app) {
+							this._name_override = this._app.get_name();
+						} else if (binary_name && binary_name !== "chromium-browser") {
+							this._name_override = binary_name;
+						}
+						this._update_label(stream);
+					}
+				})
+				.catch(error => console.error(error));
+		}
+
+		_updateIcon() {
+			if (this._app) {
+				this.gicon = this._app.get_icon();
+			} else {
+				super._updateIcon();
+			}
 		}
 
 		add_stream(stream: Gvc.MixerStream) {
@@ -1005,27 +1090,13 @@ const ApplicationVolumeSlider = GObject.registerClass(
 		}
 
 		_update_label(stream: Gvc.MixerStream) {
-			const { name, description } = stream;
+			const { description } = stream;
+			const name = this._name_override ?? stream.name;
 			const label =
 				name === null || name === description ? description : `${name} - ${description}`;
-			this._label.text = this._streams.size > 1 ? `${label} (${this._streams.size})` : label;
-
-			if (
-				name &&
-				name.startsWith("Chromium") &&
-				this._pactl_path &&
-				this._settings.get_boolean("applications-volume-sliders-allow-automatic-pactl")
-			) {
-				spawn([this._pactl_path, "-f", "json", "list", "sink-inputs"]).then(stdout_str => {
-					const stdout = JSON.parse(stdout_str);
-					for (const sink_input of stdout) {
-						const binary_name = sink_input.properties["application.process.binary"];
-						if (sink_input.index === this.stream.index && binary_name !== "chromium-browser") {
-							this._label.text = `${binary_name} - ${description}`;
-						}
-					}
-				});
-			}
+			const text = this._streams.size > 1 ? `${label} (${this._streams.size})` : label;
+			// `notify::description` is emitted on every stream update (e.g. volume changes)
+			if (this._label.text !== text) this._label.text = text;
 		}
 
 		_checkUsedSink() {

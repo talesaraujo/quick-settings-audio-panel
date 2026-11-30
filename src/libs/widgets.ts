@@ -876,7 +876,7 @@ export const ApplicationsMixerSliderButton = GObject.registerClass(
 			this._menu_manager.addMenu(this.menu);
 
 			this._button = new St.Button({
-				child: new St.Icon({ icon_name: "view-app-grid-symbolic" }),
+				child: new St.Icon({ icon_name: "view-list-bullet-symbolic" }),
 				style_class: "icon-button flat",
 				accessible_name: _("Applications volumes"),
 				can_focus: true,

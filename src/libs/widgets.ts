@@ -619,15 +619,26 @@ class ApplicationsMixerManager {
 				const sink_inputs = JSON.parse(stdout) as {
 					index: number;
 					client: string | number | null;
+					properties?: Record<string, string | undefined>;
 				}[];
 				const sink_input = sink_inputs.find(input => input.index === stream.index);
+				// Group by application id when there is one: Chromium-based applications (like
+				// Electron apps) open a new client for each of their streams, so grouping by client
+				// would leave them ungrouped. Otherwise, fall back to the client.
+				const app_id =
+					sink_input?.properties?.["pipewire.access.portal.app_id"] ||
+					sink_input?.properties?.["application.id"];
 				const client = sink_input?.client;
-				if (typeof client !== "string" && typeof client !== "number") {
+				let client_id: string;
+				if (app_id) {
+					client_id = `app:${app_id}`;
+				} else if (typeof client === "string" || typeof client === "number") {
+					client_id = `client:${client}`;
+				} else {
 					this._add_stream(stream);
 					return;
 				}
 
-				const client_id = String(client);
 				const slider = this._client_sliders.get(client_id);
 				if (slider) {
 					slider.add_stream(stream);

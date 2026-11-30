@@ -625,9 +625,10 @@ class ApplicationsMixerManager {
 				// Group by application id when there is one: Chromium-based applications (like
 				// Electron apps) open a new client for each of their streams, so grouping by client
 				// would leave them ungrouped. Otherwise, fall back to the client.
-				const app_id =
-					sink_input?.properties?.["pipewire.access.portal.app_id"] ||
-					sink_input?.properties?.["application.id"];
+				const app_id = this._settings.get_boolean("combine-applications-volume-sliders-by-app-id")
+					? sink_input?.properties?.["pipewire.access.portal.app_id"] ||
+						sink_input?.properties?.["application.id"]
+					: undefined;
 				const client = sink_input?.client;
 				let client_id: string;
 				if (app_id) {

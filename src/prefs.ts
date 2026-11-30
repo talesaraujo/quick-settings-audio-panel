@@ -146,6 +146,21 @@ export default class QSAPPreferences extends ExtensionPreferences {
 				"Show one slider for an application with multiple audio streams. Volume and mute changes apply to every stream.",
 			),
 		});
+		const combine_by_app_id = applications_volume_sliders_group.add_switch(
+			"combine-applications-volume-sliders-by-app-id",
+			{
+				title: _("Combine streams by application ID"),
+				subtitle: _(
+					"Needed for Chromium-based applications (like Electron apps), which use a separate connection for each stream. When disabled, only streams from the same connection are combined.",
+				),
+			},
+		);
+		settings.bind(
+			"combine-applications-volume-sliders",
+			combine_by_app_id,
+			"sensitive",
+			Gio.SettingsBindFlags.DEFAULT,
+		);
 		applications_volume_sliders_group.add_switch(
 			"applications-volume-sliders-allow-automatic-pactl",
 			{

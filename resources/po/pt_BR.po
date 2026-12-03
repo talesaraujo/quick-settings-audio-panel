@@ -377,3 +377,15 @@ msgstr "Lista de permissões"
 
 #~ msgid "Whitelist"
 #~ msgstr "Lista de permissão"
+
+msgid "Combine streams by application ID"
+msgstr "Combinar fluxos pelo ID do aplicativo"
+
+msgid ""
+"Needed for Chromium-based applications (like Electron apps), which use a "
+"separate connection for each stream. When disabled, only streams from the "
+"same connection are combined."
+msgstr ""
+"Necessário para aplicativos baseados no Chromium (como apps Electron), que "
+"usam uma conexão separada para cada fluxo. Quando desativado, só são "
+"combinados fluxos da mesma conexão."

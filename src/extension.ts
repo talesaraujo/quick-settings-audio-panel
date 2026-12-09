@@ -273,6 +273,10 @@ export default class QSAP extends Extension {
 					this._create_profile_switcher(index);
 				}
 			}
+
+			if (move_output_volume_slider && move_input_volume_slider) {
+				this._fix_master_sliders_order();
+			}
 		}
 	}
 
@@ -344,6 +348,23 @@ export default class QSAP extends Extension {
 		this._panel._grid.set_child_at_index(slider, index);
 
 		this._master_volumes.push([slider, old_index]);
+	}
+
+	// Moving a slider which was above its destination shifts the following items up, so the
+	// output and input sliders can end up swapped. Enforce the order from the settings.
+	_fix_master_sliders_order() {
+		// read it again: `_refresh_panel` may have reversed its copy
+		const order = this.settings.get_strv("widgets-order");
+		const output_first =
+			order.indexOf("output-volume-slider") < order.indexOf("input-volume-slider");
+		const [first, second] = output_first
+			? [OutputVolumeSlider, this.InputVolumeSlider]
+			: [this.InputVolumeSlider, OutputVolumeSlider];
+
+		const children = this._panel._grid.get_children();
+		if (children.indexOf(first) > children.indexOf(second)) {
+			this._panel._grid.set_child_below_sibling(first, second);
+		}
 	}
 
 	_create_media_controls(index: number) {
